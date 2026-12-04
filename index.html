@@ -1,0 +1,2476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DutyPulse — Attendance, Tasks & Google Sheets Sync</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+  <style>
+    :root {
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    body {
+      font-family: var(--font-sans);
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+    /* Custom Duty Slider */
+    .duty-slider-track {
+      position: relative;
+      height: 68px;
+      border-radius: 9999px;
+      user-select: none;
+      touch-action: none;
+      cursor: pointer;
+      transition: background-color 0.3s ease, box-shadow 0.3s ease;
+    }
+    .duty-slider-thumb {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      width: 56px;
+      height: 56px;
+      border-radius: 9999px;
+      background: #ffffff;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.25s ease;
+      z-index: 10;
+    }
+    .duty-slider-thumb.dragging {
+      transition: none;
+      cursor: grabbing;
+    }
+    /* Subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    .week-off-pattern {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        #f8fafc,
+        #f8fafc 6px,
+        #f1f5f9 6px,
+        #f1f5f9 12px
+      );
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); opacity: 0.7; }
+      70% { transform: scale(1.25); opacity: 0; }
+      100% { transform: scale(1.25); opacity: 0; }
+    }
+    .live-dot::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      background: inherit;
+      animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <i data-lucide="clock-3" class="w-5 h-5"></i>
+        </div>
+        <div class="truncate">
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 leading-tight">DutyPulse</h1>
+          <p class="text-[11px] text-slate-500 hidden sm:block leading-tight">Attendance, Tasks &amp; Sheets Sync</p>
+        </div>
+      </div>
+
+      <!-- Desktop Nav -->
+      <nav class="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl" id="desktopNav">
+        <button data-tab="dashboard" class="nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5">
+          <i data-lucide="layout-dashboard" class="w-4 h-4"></i> Dashboard
+        </button>
+        <button data-tab="records" class="nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5">
+          <i data-lucide="list-checks" class="w-4 h-4"></i> Records
+        </button>
+        <button data-tab="calendar" class="nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5">
+          <i data-lucide="calendar-days" class="w-4 h-4"></i> Calendar
+        </button>
+        <button data-tab="export" class="nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5">
+          <i data-lucide="share-2" class="w-4 h-4"></i> Export &amp; Share
+        </button>
+        <button data-tab="settings" class="nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5">
+          <i data-lucide="settings" class="w-4 h-4"></i> Settings &amp; Sync
+        </button>
+      </nav>
+
+      <!-- Sync Status Pill -->
+      <button id="syncStatusBtn" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors shrink-0 bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100">
+        <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-500"></span>
+        <span id="syncLabel" class="hidden sm:inline">Local Demo</span>
+        <span id="syncLabelMobile" class="sm:hidden">Local</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 pb-24 md:pb-10">
+
+    <!-- ==================== TAB 1: DASHBOARD ==================== -->
+    <section id="tab-dashboard" class="tab-panel space-y-6">
+
+      <!-- Hero Duty Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+
+          <!-- Left: Live Clock & Status -->
+          <div class="lg:col-span-7 space-y-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="dutyStatusBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+                <span class="relative w-2 h-2 rounded-full bg-slate-400"></span>
+                Off Duty
+              </span>
+              <span id="timetableBadge" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700">
+                <i data-lucide="calendar-clock" class="w-3.5 h-3.5"></i>
+                Shift 09:00 – 17:00
+              </span>
+              <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-sky-50 text-sky-700 border border-sky-200/70">
+                <i data-lucide="globe" class="w-3.5 h-3.5"></i>
+                IST (India)
+              </span>
+              <span id="todayWeekOffBadge" class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-purple-50 text-purple-700">
+                Week Off Today
+              </span>
+            </div>
+
+            <div>
+              <div id="liveClock" class="text-4xl sm:text-5xl font-bold tracking-tight text-slate-900 tabular-nums">--:--:--</div>
+              <div id="liveDate" class="text-sm sm:text-base text-slate-500 mt-1">Loading date...</div>
+            </div>
+
+            <p id="ruleHintText" class="text-xs text-slate-500 flex items-center gap-1.5">
+              <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+              <span>First <strong>On Duty</strong> of the day is locked in; <strong>Off Duty</strong> updates to your latest exit time.</span>
+            </p>
+          </div>
+
+          <!-- Right: Interactive Sliding Duty Switch -->
+          <div class="lg:col-span-5 flex flex-col items-center lg:items-end justify-center gap-3">
+            <div class="w-full max-w-[300px]">
+              <div id="dutySliderTrack" class="duty-slider-track bg-slate-200 border border-slate-300/80 shadow-inner flex items-center justify-between px-5" role="switch" aria-checked="false" aria-label="Toggle On Duty or Off Duty" tabindex="0">
+                <!-- Left Label (Off Duty) -->
+                <div id="sliderLabelOff" class="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 z-0 transition-opacity">
+                  <i data-lucide="log-out" class="w-4 h-4"></i>
+                  <span>Off Duty</span>
+                </div>
+                <!-- Right Label (On Duty) -->
+                <div id="sliderLabelOn" class="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 z-0 transition-opacity">
+                  <span>On Duty</span>
+                  <i data-lucide="sun" class="w-4 h-4"></i>
+                </div>
+                <!-- Draggable Thumb -->
+                <div id="dutySliderThumb" class="duty-slider-thumb text-slate-600">
+                  <i id="sliderThumbIcon" data-lucide="log-out" class="w-6 h-6"></i>
+                </div>
+              </div>
+              <div class="flex justify-between text-[11px] text-slate-400 mt-2 px-2">
+                <span>Slide or tap to switch</span>
+                <span id="notifyCountHint">0 Gmail alerts active</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Today's Punch Summary Strip -->
+        <div class="bg-slate-50 border-t border-slate-200 px-5 sm:px-7 py-4 grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div>
+            <div class="text-[11px] font-medium uppercase tracking-wider text-slate-400">First On Duty</div>
+            <div id="todayFirstIn" class="text-lg font-bold text-slate-900 tabular-nums mt-0.5">--:--</div>
+            <div id="todayLateNote" class="text-xs text-slate-500 mt-0.5">Not clocked in</div>
+          </div>
+          <div>
+            <div class="text-[11px] font-medium uppercase tracking-wider text-slate-400">Last Exit</div>
+            <div id="todayLastOut" class="text-lg font-bold text-slate-900 tabular-nums mt-0.5">--:--</div>
+            <div id="todayExitNote" class="text-xs text-slate-500 mt-0.5">Updates on off duty</div>
+          </div>
+          <div>
+            <div class="text-[11px] font-medium uppercase tracking-wider text-slate-400">Today's Duration</div>
+            <div id="todayDuration" class="text-lg font-bold text-slate-900 tabular-nums mt-0.5">0 min</div>
+            <div id="todayOvertimeNote" class="text-xs text-slate-500 mt-0.5">Standard shift</div>
+          </div>
+          <div class="flex flex-col justify-between items-start sm:items-end">
+            <div class="text-[11px] font-medium uppercase tracking-wider text-slate-400">Today's Tasks</div>
+            <button id="quickAddTaskTodayBtn" class="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition-colors">
+              <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+              <span id="todayTasksCountLabel">0 tasks • Add</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Monthly Quick Stats -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <div class="flex items-center justify-between text-slate-400">
+            <span class="text-xs font-medium">Recorded Days</span>
+            <i data-lucide="calendar-check" class="w-4 h-4 text-indigo-500"></i>
+          </div>
+          <div id="kpiDays" class="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">0</div>
+          <div class="text-[11px] text-slate-500 mt-0.5">Active working logs</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <div class="flex items-center justify-between text-slate-400">
+            <span class="text-xs font-medium">Avg Duration</span>
+            <i data-lucide="timer" class="w-4 h-4 text-emerald-500"></i>
+          </div>
+          <div id="kpiAvgDuration" class="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">0 min</div>
+          <div class="text-[11px] text-slate-500 mt-0.5">Per completed day</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <div class="flex items-center justify-between text-slate-400">
+            <span class="text-xs font-medium">Late Arrivals</span>
+            <i data-lucide="alert-circle" class="w-4 h-4 text-amber-500"></i>
+          </div>
+          <div id="kpiLateCount" class="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">0</div>
+          <div id="kpiLateMins" class="text-[11px] text-slate-500 mt-0.5">0 min total late</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <div class="flex items-center justify-between text-slate-400">
+            <span class="text-xs font-medium">Total Overtime</span>
+            <i data-lucide="zap" class="w-4 h-4 text-violet-500"></i>
+          </div>
+          <div id="kpiOvertime" class="text-2xl font-bold text-slate-900 mt-1.5 tabular-nums">0 min</div>
+          <div class="text-[11px] text-slate-500 mt-0.5">Above duty timetable</div>
+        </div>
+      </div>
+
+      <!-- Last 3 Days Glance Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <i data-lucide="history" class="w-4 h-4 text-indigo-600"></i>
+              Last 3 Days at a Glance
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">First check-in, last exit, and total duty duration</p>
+          </div>
+          <button id="viewMoreRecordsBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition-colors shrink-0">
+            <span>View More</span>
+            <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <div id="last3DaysContainer" class="divide-y divide-slate-100">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: ALL RECORDS ==================== -->
+    <section id="tab-records" class="tab-panel hidden space-y-5">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">All Attendance Records</h2>
+            <p class="text-xs text-slate-500">Complete synced log with late &amp; overtime analysis</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="goToExportFromRecordsBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors">
+              <i data-lucide="file-down" class="w-3.5 h-3.5"></i> Export PDF / Share
+            </button>
+          </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input id="recordSearchInput" type="text" placeholder="Search date or note..." class="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <select id="recordStatusFilter" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="all">All Statuses</option>
+            <option value="ontime">On Time</option>
+            <option value="late">Late</option>
+            <option value="overtime">Overtime</option>
+            <option value="weekoff">Week Off Worked</option>
+          </select>
+          <input id="recordFromDate" type="date" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" aria-label="From date" />
+          <input id="recordToDate" type="date" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" aria-label="To date" />
+        </div>
+
+        <!-- Table -->
+        <div class="overflow-x-auto -mx-5 px-5">
+          <table class="w-full text-left border-collapse min-w-[640px]">
+            <thead>
+              <tr class="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <th class="py-3 pr-3">Date</th>
+                <th class="py-3 px-3">First In</th>
+                <th class="py-3 px-3">Last Exit</th>
+                <th class="py-3 px-3">Duration</th>
+                <th class="py-3 px-3">Late / OT</th>
+                <th class="py-3 px-3">Tasks &amp; Notes</th>
+                <th class="py-3 pl-3 text-right">Details</th>
+              </tr>
+            </thead>
+            <tbody id="allRecordsTbody" class="divide-y divide-slate-100 text-sm">
+              <!-- Dynamic rows -->
+            </tbody>
+          </table>
+        </div>
+        <div id="recordsEmptyState" class="hidden py-10 text-center text-sm text-slate-400">
+          No attendance records match the selected filters.
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: CALENDAR & TASKS ==================== -->
+    <section id="tab-calendar" class="tab-panel hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+        <!-- Monthly Calendar -->
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 id="calendarMonthTitle" class="text-lg font-bold text-slate-900">Month Year</h2>
+              <p class="text-xs text-slate-500">Select any date to assign tasks or inspect attendance</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="calPrevBtn" class="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600" aria-label="Previous month">
+                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+              </button>
+              <button id="calTodayBtn" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700">Today</button>
+              <button id="calNextBtn" class="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600" aria-label="Next month">
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+            <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
+          </div>
+          <div id="calendarGrid" class="grid grid-cols-7 gap-1.5">
+            <!-- Dynamic cells -->
+          </div>
+
+          <!-- Legend -->
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> On Time</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Late</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span> Overtime</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-slate-200 border border-slate-300"></span> Week Off</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Has Tasks</span>
+          </div>
+        </div>
+
+        <!-- Selected Day Inspector & Task Assigner -->
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col gap-5">
+          <div class="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
+            <div>
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-indigo-600">Selected Date</span>
+              <h3 id="selectedDayTitle" class="text-base font-bold text-slate-900 mt-0.5">--</h3>
+            </div>
+            <span id="selectedDayStatusBadge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">No Log</span>
+          </div>
+
+          <!-- Attendance Mini Card -->
+          <div class="grid grid-cols-3 gap-2 bg-slate-50 rounded-xl p-3 border border-slate-100 text-center">
+            <div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">First In</div>
+              <div id="selDayIn" class="text-sm font-bold text-slate-900 tabular-nums mt-0.5">--:--</div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Last Exit</div>
+              <div id="selDayOut" class="text-sm font-bold text-slate-900 tabular-nums mt-0.5">--:--</div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Duration</div>
+              <div id="selDayDur" class="text-sm font-bold text-slate-900 tabular-nums mt-0.5">--</div>
+            </div>
+          </div>
+          <div id="selDayFlags" class="flex flex-wrap gap-1.5 -mt-2"></div>
+
+          <!-- Assign Task Form -->
+          <div class="space-y-2.5">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <i data-lucide="check-square" class="w-3.5 h-3.5 text-indigo-600"></i> Assigned Tasks
+            </h4>
+            <form id="addTaskForm" class="flex flex-col gap-2">
+              <input id="taskTitleInput" type="text" required placeholder="Assign a task for this date..." class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <div class="flex gap-2">
+                <select id="taskPriorityInput" class="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white">
+                  <option value="medium">Medium Priority</option>
+                  <option value="high">High Priority</option>
+                  <option value="low">Low Priority</option>
+                </select>
+                <input id="taskTagInput" type="text" placeholder="Tag (e.g. Ops)" class="w-28 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200" />
+                <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors">Add</button>
+              </div>
+            </form>
+
+            <div id="selectedDayTasksList" class="space-y-2 max-h-56 overflow-y-auto pr-1">
+              <!-- Dynamic tasks -->
+            </div>
+          </div>
+
+          <!-- Daily Note / Remarks -->
+          <div class="space-y-2 pt-2 border-t border-slate-100">
+            <label for="dailyNoteInput" class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <i data-lucide="sticky-note" class="w-3.5 h-3.5 text-amber-500"></i> Daily Note / Remark
+            </label>
+            <textarea id="dailyNoteInput" rows="2" placeholder="Add a note (e.g., field visit, WFH, reason for late arrival)..." class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"></textarea>
+            <button id="saveDailyNoteBtn" class="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors">
+              Save Note to Record
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: EXPORT & SHARE ==================== -->
+    <section id="tab-export" class="tab-panel hidden space-y-6">
+
+      <!-- Range Selection Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Export PDF &amp; View-Only Gmail Sharing</h2>
+            <p class="text-xs text-slate-500">Select a specific date range to export or share read-only records</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button data-preset="7" class="preset-range-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700">Last 7 Days</button>
+            <button data-preset="30" class="preset-range-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700">Last 30 Days</button>
+            <button data-preset="month" class="preset-range-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700">This Month</button>
+            <button data-preset="all" class="preset-range-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700">All Records</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="exportFromDate" class="block text-xs font-semibold text-slate-600 mb-1">From Date</label>
+            <input id="exportFromDate" type="date" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="exportToDate" class="block text-xs font-semibold text-slate-600 mb-1">To Date</label>
+            <input id="exportToDate" type="date" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <!-- Preview Stats for Range -->
+        <div id="exportRangeSummary" class="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-100 text-center">
+          <div>
+            <div class="text-[11px] text-slate-400">Days in Range</div>
+            <div id="expStatDays" class="text-base font-bold text-slate-900">0</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-slate-400">Total Hours</div>
+            <div id="expStatHours" class="text-base font-bold text-slate-900">0h 00m</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-slate-400">Late Days</div>
+            <div id="expStatLate" class="text-base font-bold text-amber-600">0</div>
+          </div>
+          <div>
+            <div class="text-[11px] text-slate-400">Overtime</div>
+            <div id="expStatOT" class="text-base font-bold text-indigo-600">0h 00m</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Two Action Cards: Export PDF & Share View-Only Gmail -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+
+        <!-- Export PDF -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between gap-4">
+          <div class="space-y-3">
+            <div class="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+              <i data-lucide="file-text" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Export Attendance PDF</h3>
+              <p class="text-xs text-slate-500 mt-0.5">Download a formatted, print-ready PDF report with timetable rules, duration, late/overtime flags, and optional tasks.</p>
+            </div>
+            <div class="space-y-2 pt-1">
+              <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input id="pdfIncludeTasks" type="checkbox" checked class="rounded text-indigo-600 focus:ring-indigo-500" />
+                Include assigned tasks &amp; daily notes
+              </label>
+              <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input id="pdfIncludeSummary" type="checkbox" checked class="rounded text-indigo-600 focus:ring-indigo-500" />
+                Include summary KPI block &amp; duty timetable
+              </label>
+            </div>
+          </div>
+          <button id="exportPdfBtn" class="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors">
+            <i data-lucide="download" class="w-4 h-4"></i> Download PDF Report
+          </button>
+        </div>
+
+        <!-- Share View-Only to Gmail -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between gap-4">
+          <div class="space-y-3">
+            <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+              <i data-lucide="mail-check" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Share View-Only to Gmail</h3>
+              <p class="text-xs text-slate-500 mt-0.5">Send a locked, view-only attendance snapshot for the selected date range directly to someone's Gmail address.</p>
+            </div>
+            <form id="shareRangeForm" class="space-y-2.5">
+              <div>
+                <label for="shareGmailInput" class="block text-xs font-semibold text-slate-600 mb-1">Recipient Gmail Address</label>
+                <input id="shareGmailInput" type="email" required placeholder="manager@gmail.com" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div>
+                <label for="shareMessageInput" class="block text-xs font-semibold text-slate-600 mb-1">Optional Note</label>
+                <input id="shareMessageInput" type="text" placeholder="Sharing my attendance report for review..." class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors">
+                <i data-lucide="send" class="w-4 h-4"></i> Share View-Only Record
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recent Share History -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <h3 class="text-sm font-bold text-slate-900 mb-3">Shared Reports History</h3>
+        <div id="shareHistoryList" class="space-y-2 text-xs text-slate-600">
+          <!-- Dynamic -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: SETTINGS & GOOGLE SHEETS SYNC ==================== -->
+    <section id="tab-settings" class="tab-panel hidden space-y-6">
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+        <!-- Duty Timetable & Week Off -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+              <i data-lucide="sliders" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Duty Timetable &amp; Week Off</h2>
+              <p class="text-xs text-slate-500">Used to calculate Late arrival and Overtime automatically</p>
+            </div>
+          </div>
+
+          <form id="timetableForm" class="space-y-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">Your Name / Employee Label (for PDF &amp; Emails)</label>
+              <input id="userNameInput" type="text" placeholder="e.g. Alex Rahman" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <div>
+              <span class="block text-xs font-semibold text-slate-600 mb-2">Week-Off Days (Click to toggle)</span>
+              <div id="weekOffSelector" class="grid grid-cols-7 gap-1.5">
+                <!-- Dynamic day pills 0-6 -->
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="shiftStartInput" class="block text-xs font-semibold text-slate-600 mb-1">Duty Start Time</label>
+                <input id="shiftStartInput" type="time" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div>
+                <label for="shiftEndInput" class="block text-xs font-semibold text-slate-600 mb-1">Duty End Time</label>
+                <input id="shiftEndInput" type="time" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="graceMinsInput" class="block text-xs font-semibold text-slate-600 mb-1">Late Grace Period (min)</label>
+                <input id="graceMinsInput" type="number" min="0" max="120" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div>
+                <label for="overtimeThresholdInput" class="block text-xs font-semibold text-slate-600 mb-1">Overtime After (+min)</label>
+                <input id="overtimeThresholdInput" type="number" min="0" max="180" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+            </div>
+
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition-colors">
+              Save Timetable &amp; Recalculate
+            </button>
+          </form>
+        </div>
+
+        <!-- Transparency Gmail Notifications -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <i data-lucide="bell-ring" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Transparency Gmail Alerts</h2>
+              <p class="text-xs text-slate-500">Add or remove Gmail addresses to notify automatically</p>
+            </div>
+          </div>
+
+          <form id="addNotifyEmailForm" class="flex flex-col sm:flex-row gap-2">
+            <input id="notifyEmailInput" type="email" required placeholder="recipient@gmail.com" class="flex-1 px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            <input id="notifyRoleInput" type="text" placeholder="Label (e.g. HR)" class="sm:w-28 px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors shrink-0">Add</button>
+          </form>
+
+          <!-- Active Recipients -->
+          <div id="notifyEmailsList" class="space-y-2 max-h-40 overflow-y-auto">
+            <!-- Dynamic -->
+          </div>
+
+          <!-- Notification Triggers -->
+          <div class="pt-3 border-t border-slate-100 space-y-2">
+            <div class="text-xs font-semibold text-slate-600">Send automatic Gmail alert on:</div>
+            <div class="grid grid-cols-2 gap-2 text-xs text-slate-700">
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="trigOnDuty" type="checkbox" class="notify-trigger rounded text-emerald-600" /> On Duty (Check-In)
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="trigOffDuty" type="checkbox" class="notify-trigger rounded text-emerald-600" /> Off Duty (Exit)
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="trigLate" type="checkbox" class="notify-trigger rounded text-emerald-600" /> Late Arrival Flag
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="trigTask" type="checkbox" class="notify-trigger rounded text-emerald-600" /> Task Assigned
+              </label>
+            </div>
+          </div>
+
+          <!-- Recent Alert Log -->
+          <div class="pt-3 border-t border-slate-100">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold text-slate-600">Recent Transparency Log</span>
+              <button id="clearNotifLogBtn" class="text-[11px] text-slate-400 hover:text-slate-600">Clear</button>
+            </div>
+            <div id="notifLogList" class="space-y-1.5 max-h-32 overflow-y-auto text-[11px] text-slate-500">
+              <!-- Dynamic -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Google Sheet & Apps Script Backend Sync -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <div class="w-10 h-10 rounded-xl bg-green-50 text-green-700 flex items-center justify-center shrink-0">
+              <i data-lucide="sheet" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Google Sheets &amp; Apps Script Backend (Multi-Device Sync)</h2>
+              <p class="text-xs text-slate-500">Connect your own Google Sheet so attendance, tasks, settings &amp; Gmail alerts sync across all your devices</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="syncNowBtn" class="px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Sync Now
+            </button>
+          </div>
+        </div>
+
+        <form id="gasUrlForm" class="flex flex-col sm:flex-row gap-2.5">
+          <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec" class="flex-1 px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-green-500 font-mono text-xs" />
+          <button type="submit" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shrink-0">Save Web App URL</button>
+          <button type="button" id="disconnectGasBtn" class="px-3.5 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold shrink-0">Use Local</button>
+        </form>
+
+        <!-- Setup Guide & Copyable Code.gs -->
+        <div class="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-slate-900">Google Apps Script Backend (`Code.gs`)</h3>
+              <p class="text-xs text-slate-500">1. Open a new Google Sheet → 2. Click <strong>Extensions &gt; Apps Script</strong> → 3. Paste this code &amp; click <strong>Deploy &gt; Web app</strong> (Execute as: <em>Me</em>, Access: <em>Anyone</em>) → 4. Paste the URL above.</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button id="copyGasCodeBtn" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Code.gs
+              </button>
+              <button id="downloadGasCodeBtn" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i> Download .gs
+              </button>
+            </div>
+          </div>
+          <pre id="gasCodePreview" class="bg-slate-900 text-slate-100 text-[11px] leading-relaxed p-4 rounded-xl overflow-x-auto max-h-64 font-mono"></pre>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 flex items-center justify-around" id="mobileNav">
+    <button data-tab="dashboard" class="mob-nav-btn flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-medium">
+      <i data-lucide="layout-dashboard" class="w-5 h-5"></i> Home
+    </button>
+    <button data-tab="records" class="mob-nav-btn flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-medium">
+      <i data-lucide="list-checks" class="w-5 h-5"></i> Records
+    </button>
+    <button data-tab="calendar" class="mob-nav-btn flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-medium">
+      <i data-lucide="calendar-days" class="w-5 h-5"></i> Calendar
+    </button>
+    <button data-tab="export" class="mob-nav-btn flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-medium">
+      <i data-lucide="share-2" class="w-5 h-5"></i> Share
+    </button>
+    <button data-tab="settings" class="mob-nav-btn flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-medium">
+      <i data-lucide="settings" class="w-5 h-5"></i> Settings
+    </button>
+  </nav>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed top-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+
+  <!-- Share Preview / Result Modal -->
+  <div id="shareModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+            <i data-lucide="mail-check" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 id="shareModalTitle" class="text-base font-bold text-slate-900">View-Only Record Prepared</h3>
+            <p id="shareModalSubtitle" class="text-xs text-slate-500"></p>
+          </div>
+        </div>
+        <button id="closeShareModalBtn" class="p-1 text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="shareModalBody" class="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3 max-h-48 overflow-y-auto whitespace-pre-wrap font-mono"></div>
+      <div class="flex flex-wrap gap-2 justify-end">
+        <button id="copyShareTextBtn" class="px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700">Copy Summary</button>
+        <a id="openMailtoLink" href="#" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">Open in Gmail / Mail</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // GOOGLE APPS SCRIPT BACKEND CODE (Ready to paste into Google Sheets)
+    // =========================================================================
+    const GAS_BACKEND_CODE = `/**
+ * DutyPulse Attendance & Tasks Backend (Google Sheets + Apps Script)
+ * Deploy as Web App: Execute as "Me", Who has access: "Anyone"
+ */
+
+function getOrCreateSheet(ss, name, headers) {
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+    if (headers && headers.length) {
+      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+      sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+      sheet.setFrozenRows(1);
+    }
+  }
+  return sheet;
+}
+
+function initSheets() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return {
+    attendance: getOrCreateSheet(ss, 'Attendance', ['Date', 'FirstIn', 'LastOut', 'Status', 'DurationMins', 'LateMins', 'OvertimeMins', 'Note', 'UpdatedAt']),
+    tasks: getOrCreateSheet(ss, 'Tasks', ['TaskId', 'Date', 'Title', 'Priority', 'Tag', 'Completed', 'CreatedAt']),
+    settings: getOrCreateSheet(ss, 'Settings', ['Key', 'ValueJSON']),
+    logs: getOrCreateSheet(ss, 'NotificationLog', ['Timestamp', 'Event', 'Recipients', 'Details'])
+  };
+}
+
+function doGet(e) {
+  const sheets = initSheets();
+  const attRows = sheets.attendance.getDataRange().getValues().slice(1);
+  const taskRows = sheets.tasks.getDataRange().getValues().slice(1);
+  const setRows = sheets.settings.getDataRange().getValues().slice(1);
+
+  function toIsoSafe(v) {
+    if (!v) return null;
+    if (v instanceof Date) return v.toISOString();
+    return String(v);
+  }
+
+  const attendance = {};
+  attRows.forEach(r => {
+    if (!r[0]) return;
+    const dateKey = typeof r[0] === 'string' ? r[0] : Utilities.formatDate(r[0], 'Asia/Kolkata', 'yyyy-MM-dd');
+    attendance[dateKey] = {
+      date: dateKey,
+      firstIn: toIsoSafe(r[1]),
+      lastOut: toIsoSafe(r[2]),
+      status: r[3] || 'OFF_DUTY',
+      note: r[7] || '',
+      updatedAt: toIsoSafe(r[8]) || ''
+    };
+  });
+
+  const tasks = taskRows.filter(r => r[0]).map(r => ({
+    id: String(r[0]),
+    date: typeof r[1] === 'string' ? r[1] : Utilities.formatDate(r[1], 'Asia/Kolkata', 'yyyy-MM-dd'),
+    title: String(r[2] || ''),
+    priority: String(r[3] || 'medium'),
+    tag: String(r[4] || ''),
+    completed: r[5] === true || r[5] === 'TRUE'
+  }));
+
+  let settings = null;
+  setRows.forEach(r => {
+    if (r[0] === 'config' && r[1]) {
+      try { settings = JSON.parse(r[1]); } catch (err) {}
+    }
+  });
+
+  return ContentService
+    .createTextOutput(JSON.stringify({ ok: true, attendance, tasks, settings }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
+  try {
+    const payload = JSON.parse(e.postData.contents);
+    const sheets = initSheets();
+
+    if (payload.action === 'syncAll') {
+      saveAttendanceMap(sheets.attendance, payload.attendance || {});
+      saveTasksList(sheets.tasks, payload.tasks || []);
+      saveSettingsObj(sheets.settings, payload.settings || {});
+      return jsonResponse({ ok: true, message: 'Full sync complete' });
+    }
+
+    if (payload.action === 'recordPunch') {
+      const rec = payload.record;
+      upsertAttendanceRow(sheets.attendance, rec);
+      if (payload.notifyEmails && payload.notifyEmails.length > 0 && payload.emailSubject) {
+        sendTransparencyEmails(sheets.logs, payload.notifyEmails, payload.emailSubject, payload.emailBody, payload.eventType || 'PUNCH');
+      }
+      return jsonResponse({ ok: true, message: 'Punch synced' });
+    }
+
+    if (payload.action === 'saveTasks') {
+      saveTasksList(sheets.tasks, payload.tasks || []);
+      if (payload.notifyEmails && payload.notifyEmails.length > 0 && payload.emailSubject) {
+        sendTransparencyEmails(sheets.logs, payload.notifyEmails, payload.emailSubject, payload.emailBody, 'TASK');
+      }
+      return jsonResponse({ ok: true, message: 'Tasks synced' });
+    }
+
+    if (payload.action === 'saveSettings') {
+      saveSettingsObj(sheets.settings, payload.settings || {});
+      return jsonResponse({ ok: true, message: 'Settings synced' });
+    }
+
+    if (payload.action === 'shareRange') {
+      const to = payload.toEmail;
+      const html = payload.htmlReport || '<p>Attendance Report</p>';
+      const pdfBlob = Utilities.newBlob(html, 'text/html', 'report.html')
+        .getAs('application/pdf')
+        .setName('Attendance_' + payload.fromDate + '_to_' + payload.toDate + '.pdf');
+
+      GmailApp.sendEmail(
+        to,
+        payload.subject || ('View-Only Attendance Record (' + payload.fromDate + ' to ' + payload.toDate + ')'),
+        payload.plainBody || 'Please find the attached view-only attendance record.',
+        { htmlBody: html, attachments: [pdfBlob] }
+      );
+      sheets.logs.appendRow([new Date().toISOString(), 'SHARE_VIEW_ONLY', to, payload.fromDate + ' to ' + payload.toDate]);
+      return jsonResponse({ ok: true, message: 'View-only PDF sent to ' + to });
+    }
+
+    return jsonResponse({ ok: false, error: 'Unknown action' });
+  } catch (err) {
+    return jsonResponse({ ok: false, error: err.message });
+  }
+}
+
+function upsertAttendanceRow(sheet, rec) {
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    const existingDate = typeof data[i][0] === 'string' ? data[i][0] : Utilities.formatDate(data[i][0], 'Asia/Kolkata', 'yyyy-MM-dd');
+    if (existingDate === rec.date) {
+      // Enforce First-In preservation and Last-Out update
+      const existingFirst = data[i][1] instanceof Date ? data[i][1].toISOString() : (data[i][1] || '');
+      const existingLast = data[i][2] instanceof Date ? data[i][2].toISOString() : (data[i][2] || '');
+      const firstIn = existingFirst || rec.firstIn || '';
+      const lastOut = rec.lastOut || existingLast || '';
+      sheet.getRange(i + 1, 1, 1, 9).setValues([[
+        rec.date, firstIn, lastOut, rec.status || 'OFF_DUTY',
+        rec.durationMins || 0, rec.lateMins || 0, rec.overtimeMins || 0,
+        rec.note || '', rec.updatedAt || new Date().toISOString()
+      ]]);
+      return;
+    }
+  }
+  sheet.appendRow([
+    rec.date, rec.firstIn || '', rec.lastOut || '', rec.status || 'OFF_DUTY',
+    rec.durationMins || 0, rec.lateMins || 0, rec.overtimeMins || 0,
+    rec.note || '', rec.updatedAt || new Date().toISOString()
+  ]);
+}
+
+function saveAttendanceMap(sheet, map) {
+  sheet.clearContents();
+  sheet.appendRow(['Date', 'FirstIn', 'LastOut', 'Status', 'DurationMins', 'LateMins', 'OvertimeMins', 'Note', 'UpdatedAt']);
+  const keys = Object.keys(map).sort();
+  if (!keys.length) return;
+  const rows = keys.map(k => {
+    const r = map[k];
+    return [r.date, r.firstIn || '', r.lastOut || '', r.status || 'OFF_DUTY', r.durationMins || 0, r.lateMins || 0, r.overtimeMins || 0, r.note || '', r.updatedAt || new Date().toISOString()];
+  });
+  sheet.getRange(2, 1, rows.length, 9).setValues(rows);
+}
+
+function saveTasksList(sheet, tasks) {
+  sheet.clearContents();
+  sheet.appendRow(['TaskId', 'Date', 'Title', 'Priority', 'Tag', 'Completed', 'CreatedAt']);
+  if (!tasks.length) return;
+  const rows = tasks.map(t => [t.id, t.date, t.title, t.priority, t.tag || '', !!t.completed, new Date().toISOString()]);
+  sheet.getRange(2, 1, rows.length, 7).setValues(rows);
+}
+
+function saveSettingsObj(sheet, settings) {
+  sheet.clearContents();
+  sheet.appendRow(['Key', 'ValueJSON']);
+  sheet.appendRow(['config', JSON.stringify(settings)]);
+}
+
+function sendTransparencyEmails(logSheet, emails, subject, body, eventType) {
+  const unique = emails.filter(Boolean);
+  if (!unique.length) return;
+  GmailApp.sendEmail(unique.join(','), subject, body);
+  logSheet.appendRow([new Date().toISOString(), eventType, unique.join(', '), subject]);
+}
+
+function jsonResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}`;
+
+    // =========================================================================
+    // STATE & STORAGE
+    // =========================================================================
+    const STORAGE_KEY = 'dutypulse_v1_state';
+    const INDIA_TZ = 'Asia/Kolkata';
+    const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+    function toDateKey(d) {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: INDIA_TZ,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(d);
+      const map = Object.fromEntries(parts.map(p => [p.type, p.value]));
+      return `${map.year}-${map.month}-${map.day}`;
+    }
+
+    function getIndiaToday() {
+      return parseDateKey(toDateKey(new Date()));
+    }
+
+    function parseDateKey(key) {
+      const [y, m, d] = key.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function timeStrToMins(hhmm) {
+      if (!hhmm || !hhmm.includes(':')) return null;
+      const [h, m] = hhmm.split(':').map(Number);
+      if (isNaN(h) || isNaN(m)) return null;
+      return h * 60 + m;
+    }
+
+    function isoToHHMM(iso) {
+      if (!iso) return null;
+      if (/^\d{2}:\d{2}$/.test(iso)) return iso;
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return null;
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: INDIA_TZ,
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      }).formatToParts(d);
+      const map = Object.fromEntries(parts.map(p => [p.type, p.value]));
+      const hh = map.hour === '24' ? '00' : map.hour;
+      return `${hh}:${map.minute}`;
+    }
+
+    function formatTime12(isoOrHHMM) {
+      const hhmm = isoToHHMM(isoOrHHMM);
+      if (!hhmm) return '--:--';
+      let [h, m] = hhmm.split(':').map(Number);
+      const ampm = h >= 12 ? 'PM' : 'AM';
+      h = h % 12 || 12;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+    }
+
+    function formatDuration(mins) {
+      if (mins == null || isNaN(mins) || mins < 0) return '--';
+      const total = Math.round(mins);
+      const h = Math.floor(total / 60);
+      const m = total % 60;
+      if (h > 0 && m > 0) return `${h}hr ${m} min`;
+      if (h > 0) return `${h}hr`;
+      return `${m} min`;
+    }
+
+    function formatPrettyDate(key) {
+      const d = parseDateKey(key);
+      return d.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+    function buildSeedState() {
+      const today = getIndiaToday();
+      const attendance = {};
+      const tasks = [];
+
+      // Create realistic past 7 days in IST (excluding today so user can test sliding live today!)
+      const offsets = [
+        { offset: 1, inT: '08:56', outT: '17:28', note: 'Completed sprint review & sheet audit' },
+        { offset: 2, inT: '09:24', outT: '17:10', note: 'Traffic delay in morning commute' },
+        { offset: 3, inT: '08:52', outT: '18:15', note: 'Client onboarding & extra hour support' },
+        { offset: 4, inT: '09:05', outT: '17:04', note: 'Regular shift' },
+        { offset: 5, inT: '10:10', outT: '17:45', note: 'Morning clinic appointment' },
+        { offset: 6, inT: '08:58', outT: '17:02', note: '' }
+      ];
+
+      function localDateKey(dt) {
+        return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      }
+
+      offsets.forEach((item) => {
+        const d = new Date(today);
+        d.setDate(today.getDate() - item.offset);
+        if (d.getDay() === 0) return; // Skip Sunday as week-off
+        const key = localDateKey(d);
+        const inDate = new Date(`${key}T${item.inT}:00+05:30`);
+        const outDate = new Date(`${key}T${item.outT}:00+05:30`);
+        attendance[key] = {
+          date: key,
+          firstIn: inDate.toISOString(),
+          lastOut: outDate.toISOString(),
+          status: 'OFF_DUTY',
+          note: item.note
+        };
+      });
+
+      const todayKey = localDateKey(today);
+      const yest = new Date(today); yest.setDate(today.getDate() - 1);
+      const tmrw = new Date(today); tmrw.setDate(today.getDate() + 1);
+
+      tasks.push(
+        { id: 't1', date: todayKey, title: 'Submit weekly attendance PDF to manager', priority: 'high', tag: 'Admin', completed: false },
+        { id: 't2', date: todayKey, title: 'Review Q4 shift timetable with team', priority: 'medium', tag: 'Ops', completed: false },
+        { id: 't3', date: localDateKey(yest), title: 'Verify Google Sheet sync backup', priority: 'low', tag: 'Tech', completed: true },
+        { id: 't4', date: localDateKey(tmrw), title: 'Prepare monthly overtime summary', priority: 'medium', tag: 'Report', completed: false }
+      );
+
+      return {
+        settings: {
+          userName: 'My Attendance',
+          weekOffDays: [0], // Sunday default
+          shiftStart: '09:00',
+          shiftEnd: '17:00',
+          graceMins: 15,
+          overtimeThresholdMins: 15,
+          gasUrl: '',
+          notifyEmails: [
+            { email: 'supervisor@gmail.com', role: 'Supervisor' }
+          ],
+          triggers: {
+            onDuty: true,
+            offDuty: true,
+            late: true,
+            task: false
+          }
+        },
+        attendance,
+        tasks,
+        notifLogs: [
+          { time: new Date().toISOString(), event: 'SYSTEM', recipients: 'Local Mode', details: 'Ready — connect Google Apps Script URL in Settings for live Gmail & Sheets sync.' }
+        ],
+        shareHistory: []
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.settings && parsed.attendance) return parsed;
+        }
+      } catch (e) {}
+      return buildSeedState();
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    let state = loadState();
+    let activeTab = 'dashboard';
+    const _initIndiaToday = getIndiaToday();
+    let calYear = _initIndiaToday.getFullYear();
+    let calMonth = _initIndiaToday.getMonth();
+    let selectedDateKey = toDateKey(new Date());
+    let clockTimer = null;
+
+    // =========================================================================
+    // ATTENDANCE METRICS CALCULATION (Late, Overtime, Duration)
+    // =========================================================================
+    function computeMetrics(rec) {
+      if (!rec) return { durationMins: 0, lateMins: 0, overtimeMins: 0, isWeekOff: false, statusLabel: 'No Log' };
+      const d = parseDateKey(rec.date);
+      const isWeekOff = state.settings.weekOffDays.includes(d.getDay());
+      const startMins = timeStrToMins(state.settings.shiftStart) ?? 540;
+      const endMins = timeStrToMins(state.settings.shiftEnd) ?? 1020;
+      const scheduledMins = endMins > startMins ? (endMins - startMins) : (24 * 60 - startMins + endMins);
+
+      let durationMins = 0;
+      if (rec.firstIn) {
+        const inTime = new Date(rec.firstIn).getTime();
+        let outTime = null;
+        if (rec.status === 'ON_DUTY' && rec.date === toDateKey(new Date())) {
+          outTime = Date.now();
+        } else if (rec.lastOut) {
+          outTime = new Date(rec.lastOut).getTime();
+        }
+        if (outTime && outTime >= inTime) {
+          durationMins = Math.round((outTime - inTime) / 60000);
+        }
+      }
+
+      let lateMins = 0;
+      if (rec.firstIn && !isWeekOff) {
+        const inHHMM = isoToHHMM(rec.firstIn);
+        const actualIn = timeStrToMins(inHHMM);
+        if (actualIn !== null && actualIn > startMins + (Number(state.settings.graceMins) || 0)) {
+          lateMins = actualIn - startMins;
+        }
+      }
+
+      let overtimeMins = 0;
+      const otThresh = Number(state.settings.overtimeThresholdMins) || 0;
+      if (durationMins > 0) {
+        if (isWeekOff) {
+          overtimeMins = durationMins; // All hours worked on a week-off count as OT
+        } else if (durationMins > scheduledMins + otThresh) {
+          overtimeMins = durationMins - scheduledMins;
+        }
+      }
+
+      let statusLabel = 'On Time';
+      if (rec.status === 'ON_DUTY' && rec.date === toDateKey(new Date())) {
+        statusLabel = lateMins > 0 ? 'On Duty (Late)' : 'On Duty';
+      } else if (isWeekOff) {
+        statusLabel = 'Week Off OT';
+      } else if (lateMins > 0 && overtimeMins > 0) {
+        statusLabel = 'Late & OT';
+      } else if (lateMins > 0) {
+        statusLabel = 'Late';
+      } else if (overtimeMins > 0) {
+        statusLabel = 'Overtime';
+      }
+
+      return { durationMins, lateMins, overtimeMins, isWeekOff, statusLabel };
+    }
+
+    function getSortedRecords() {
+      return Object.values(state.attendance)
+        .filter(r => r && r.date && (r.firstIn || r.lastOut))
+        .sort((a, b) => b.date.localeCompare(a.date));
+    }
+
+    // =========================================================================
+    // TOAST NOTIFICATIONS
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const colors = {
+        success: 'bg-emerald-900 text-white border-emerald-700',
+        info: 'bg-slate-900 text-white border-slate-700',
+        warning: 'bg-amber-900 text-white border-amber-700',
+        error: 'bg-rose-900 text-white border-rose-700'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-lg text-xs font-medium flex items-center justify-between gap-3 transition-all duration-300 ${colors[type] || colors.info}`;
+      el.innerHTML = `<span>${escapeHtml(message)}</span>`;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-6px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3600);
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    // =========================================================================
+    // GOOGLE APPS SCRIPT SYNC & TRANSPARENCY NOTIFICATIONS
+    // =========================================================================
+    let syncPending = false;
+
+    async function postToGas(payload) {
+      const url = (state.settings.gasUrl || '').trim();
+      if (!url) return { ok: false, local: true };
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        return data;
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    }
+
+    async function syncWithGoogleSheets(silent = false) {
+      const url = (state.settings.gasUrl || '').trim();
+      if (!url) {
+        if (!silent) showToast('Paste your Google Apps Script Web App URL in Settings first.', 'warning');
+        return;
+      }
+      if (!silent) showToast('Syncing with Google Sheets...', 'info');
+      try {
+        // Pull latest from Google Sheets (cache-busted)
+        const pullUrl = new URL(url);
+        pullUrl.searchParams.set('_ts', String(Date.now()));
+        const getRes = await fetch(pullUrl.toString(), { redirect: 'follow' });
+        const remote = await getRes.json();
+        if (remote && remote.ok) {
+          if (remote.attendance) {
+            Object.keys(remote.attendance).forEach(k => {
+              const rem = remote.attendance[k];
+              if (!state.attendance[k]) {
+                state.attendance[k] = rem;
+              } else {
+                const loc = state.attendance[k];
+                // Keep earliest firstIn and latest lastOut
+                if (rem.firstIn && (!loc.firstIn || rem.firstIn < loc.firstIn)) loc.firstIn = rem.firstIn;
+                if (rem.lastOut && (!loc.lastOut || rem.lastOut > loc.lastOut)) loc.lastOut = rem.lastOut;
+                // Merge status & note by newest updatedAt timestamp
+                const locTs = loc.updatedAt ? new Date(loc.updatedAt).getTime() : 0;
+                const remTs = rem.updatedAt ? new Date(rem.updatedAt).getTime() : 0;
+                if (remTs > locTs) {
+                  loc.status = rem.status || loc.status;
+                  if (rem.note !== undefined) loc.note = rem.note;
+                  loc.updatedAt = rem.updatedAt;
+                }
+              }
+            });
+          }
+          if (Array.isArray(remote.tasks)) {
+            const existingIds = new Set(state.tasks.map(t => t.id));
+            remote.tasks.forEach(t => { if (!existingIds.has(t.id)) state.tasks.push(t); });
+          }
+        }
+        // Build enriched attendance map with computed duration/late/OT before pushing
+        const enrichedAttendance = {};
+        Object.keys(state.attendance).forEach(k => {
+          const rec = state.attendance[k];
+          enrichedAttendance[k] = { ...rec, ...computeMetrics(rec) };
+        });
+        const pushRes = await postToGas({
+          action: 'syncAll',
+          attendance: enrichedAttendance,
+          tasks: state.tasks,
+          settings: state.settings
+        });
+        syncPending = !pushRes.ok;
+        saveState();
+        renderAll();
+        if (pushRes.ok) {
+          if (!silent) showToast('Synced cleanly with Google Sheets!', 'success');
+        } else if (!silent) {
+          showToast('Saved locally. Check Apps Script deployment permissions.', 'warning');
+        }
+      } catch (err) {
+        syncPending = true;
+        renderSettings();
+        if (!silent) showToast('Could not reach Apps Script URL. Tap Sync Now to retry.', 'error');
+      }
+    }
+
+    function logNotification(event, recipients, details) {
+      state.notifLogs.unshift({
+        time: new Date().toISOString(),
+        event,
+        recipients: recipients.length ? recipients.join(', ') : 'No recipients',
+        details
+      });
+      if (state.notifLogs.length > 30) state.notifLogs.pop();
+      saveState();
+    }
+
+    // =========================================================================
+    // DUTY TOGGLE LOGIC (First-In Preserved, Last-Out Updated)
+    // =========================================================================
+    async function toggleDuty(targetOnDuty) {
+      const todayKey = toDateKey(new Date());
+      const nowIso = new Date().toISOString();
+      let rec = state.attendance[todayKey];
+
+      if (!rec) {
+        rec = { date: todayKey, firstIn: null, lastOut: null, status: 'OFF_DUTY', note: '' };
+        state.attendance[todayKey] = rec;
+      }
+
+      const currentlyOn = rec.status === 'ON_DUTY';
+      if (targetOnDuty === currentlyOn) {
+        updateSliderVisual(currentlyOn);
+        return;
+      }
+
+      const emails = state.settings.notifyEmails.map(x => x.email);
+      let emailSubject = '';
+      let emailBody = '';
+      let eventType = '';
+
+      if (targetOnDuty) {
+        // OFF DUTY -> ON DUTY
+        rec.status = 'ON_DUTY';
+        const hadFirstIn = Boolean(rec.firstIn);
+        if (!hadFirstIn) {
+          rec.firstIn = nowIso;
+          showToast(`On Duty recorded at ${formatTime12(nowIso)} (First check-in locked)`, 'success');
+        } else {
+          showToast(`Back On Duty — today's first check-in (${formatTime12(rec.firstIn)}) preserved`, 'info');
+        }
+        const m = computeMetrics(rec);
+        eventType = m.lateMins > 0 ? 'ON_DUTY_LATE' : 'ON_DUTY';
+        if ((state.settings.triggers.onDuty || (m.lateMins > 0 && state.settings.triggers.late)) && emails.length) {
+          emailSubject = `[DutyPulse] ${state.settings.userName} is ON DUTY (${formatTime12(rec.firstIn)} IST)${m.lateMins > 0 ? ` — Late ${formatDuration(m.lateMins)}` : ''}`;
+          emailBody = `Attendance Transparency Alert (IST)\n\nName: ${state.settings.userName}\nDate: ${todayKey}\nStatus: ON DUTY\nFirst Check-In: ${formatTime12(rec.firstIn)} IST\nTimetable: ${state.settings.shiftStart} - ${state.settings.shiftEnd}\nLate: ${m.lateMins > 0 ? formatDuration(m.lateMins) : 'On Time'}`;
+          logNotification(eventType, emails, emailSubject);
+        }
+      } else {
+        // ON DUTY -> OFF DUTY
+        rec.status = 'OFF_DUTY';
+        rec.lastOut = nowIso;
+        const m = computeMetrics(rec);
+        showToast(`Off Duty updated at ${formatTime12(nowIso)} • Duration ${formatDuration(m.durationMins)}`, 'info');
+        eventType = 'OFF_DUTY';
+        if (state.settings.triggers.offDuty && emails.length) {
+          emailSubject = `[DutyPulse] ${state.settings.userName} is OFF DUTY (${formatTime12(rec.lastOut)}) — ${formatDuration(m.durationMins)}`;
+          emailBody = `Attendance Transparency Alert\n\nName: ${state.settings.userName}\nDate: ${todayKey}\nStatus: OFF DUTY\nFirst Check-In: ${formatTime12(rec.firstIn)}\nLast Exit: ${formatTime12(rec.lastOut)}\nTotal Duration: ${formatDuration(m.durationMins)}\nOvertime: ${m.overtimeMins > 0 ? formatDuration(m.overtimeMins) : 'None'}`;
+          logNotification(eventType, emails, emailSubject);
+        }
+      }
+
+      rec.updatedAt = nowIso;
+      syncPending = Boolean(state.settings.gasUrl);
+      saveState();
+      renderAll();
+
+      // Background sync to Google Sheet if configured
+      if (state.settings.gasUrl) {
+        const m = computeMetrics(rec);
+        const res = await postToGas({
+          action: 'recordPunch',
+          record: { ...rec, ...m },
+          notifyEmails: emailSubject ? emails : [],
+          emailSubject,
+          emailBody,
+          eventType
+        });
+        if (res.ok) {
+          syncPending = false;
+          renderSettings();
+          showToast('Synced to Google Sheets', 'success');
+        } else {
+          syncPending = true;
+          renderSettings();
+          showToast('Sheet sync failed — tap Sync Now in Settings to push your status', 'warning');
+        }
+      }
+    }
+
+    // =========================================================================
+    // INTERACTIVE SLIDER (Tap + Pointer Drag + Keyboard)
+    // =========================================================================
+    function initDutySlider() {
+      const track = document.getElementById('dutySliderTrack');
+      const thumb = document.getElementById('dutySliderThumb');
+      let isDragging = false;
+      let startX = 0;
+      let currentTranslate = 0;
+      let maxTranslate = 0;
+      let moved = false;
+
+      function getIsOn() {
+        const rec = state.attendance[toDateKey(new Date())];
+        return rec && rec.status === 'ON_DUTY';
+      }
+
+      function getMaxTranslate() {
+        return Math.max(0, track.clientWidth - thumb.clientWidth - 12);
+      }
+
+      track.addEventListener('pointerdown', (e) => {
+        isDragging = true;
+        moved = false;
+        startX = e.clientX;
+        maxTranslate = getMaxTranslate();
+        currentTranslate = getIsOn() ? maxTranslate : 0;
+        thumb.classList.add('dragging');
+        track.setPointerCapture(e.pointerId);
+      });
+
+      track.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        const dx = e.clientX - startX;
+        if (Math.abs(dx) > 5) moved = true;
+        const base = getIsOn() ? maxTranslate : 0;
+        currentTranslate = Math.max(0, Math.min(maxTranslate, base + dx));
+        thumb.style.transform = `translateX(${currentTranslate}px)`;
+      });
+
+      function endDrag(e) {
+        if (!isDragging) return;
+        isDragging = false;
+        thumb.classList.remove('dragging');
+        if (!moved) {
+          // Simple tap/click toggles state
+          toggleDuty(!getIsOn());
+        } else {
+          // Commit based on midpoint
+          const targetOn = currentTranslate > maxTranslate * 0.5;
+          toggleDuty(targetOn);
+        }
+      }
+
+      track.addEventListener('pointerup', endDrag);
+      track.addEventListener('pointercancel', endDrag);
+
+      track.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleDuty(!getIsOn());
+        }
+      });
+
+      window.addEventListener('resize', () => updateSliderVisual(getIsOn()));
+    }
+
+    function updateSliderVisual(isOn) {
+      const track = document.getElementById('dutySliderTrack');
+      const thumb = document.getElementById('dutySliderThumb');
+      const labelOff = document.getElementById('sliderLabelOff');
+      const labelOn = document.getElementById('sliderLabelOn');
+
+      const maxTranslate = Math.max(0, track.clientWidth - thumb.clientWidth - 12);
+      track.setAttribute('aria-checked', String(isOn));
+
+      if (isOn) {
+        track.className = 'duty-slider-track bg-emerald-500 border border-emerald-600/40 shadow-inner flex items-center justify-between px-5';
+        thumb.style.transform = `translateX(${maxTranslate}px)`;
+        thumb.className = 'duty-slider-thumb text-emerald-600';
+        thumb.innerHTML = '<i data-lucide="sun" class="w-6 h-6"></i>';
+        labelOff.className = 'flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-white z-0 transition-opacity opacity-100';
+        labelOn.className = 'flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-100 z-0 transition-opacity opacity-0';
+      } else {
+        track.className = 'duty-slider-track bg-slate-200 border border-slate-300/80 shadow-inner flex items-center justify-between px-5';
+        thumb.style.transform = 'translateX(0px)';
+        thumb.className = 'duty-slider-thumb text-rose-600';
+        thumb.innerHTML = '<i data-lucide="log-out" class="w-6 h-6"></i>';
+        labelOff.className = 'flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 z-0 transition-opacity opacity-0';
+        labelOn.className = 'flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-600 z-0 transition-opacity opacity-100';
+      }
+      if (window.lucide) lucide.createIcons({ attrs: {}, nameAttr: 'data-lucide' });
+    }
+
+    // =========================================================================
+    // RENDERING: DASHBOARD
+    // =========================================================================
+    function renderDashboard() {
+      const todayKey = toDateKey(new Date());
+      const todayRec = state.attendance[todayKey];
+      const isOn = Boolean(todayRec && todayRec.status === 'ON_DUTY');
+      const m = computeMetrics(todayRec);
+
+      // Status badge
+      const badge = document.getElementById('dutyStatusBadge');
+      if (isOn) {
+        badge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+        badge.innerHTML = '<span class="relative live-dot w-2 h-2 rounded-full bg-emerald-500"></span> On Duty';
+      } else {
+        badge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200';
+        badge.innerHTML = '<span class="relative w-2 h-2 rounded-full bg-slate-400"></span> Off Duty';
+      }
+
+      document.getElementById('timetableBadge').innerHTML = `<i data-lucide="calendar-clock" class="w-3.5 h-3.5"></i> Shift ${state.settings.shiftStart} – ${state.settings.shiftEnd}`;
+      const isTodayOff = state.settings.weekOffDays.includes(getIndiaToday().getDay());
+      document.getElementById('todayWeekOffBadge').classList.toggle('hidden', !isTodayOff);
+
+      const nCount = state.settings.notifyEmails.length;
+      document.getElementById('notifyCountHint').textContent = `${nCount} Gmail alert${nCount === 1 ? '' : 's'} active`;
+
+      // Today summary strip
+      document.getElementById('todayFirstIn').textContent = todayRec && todayRec.firstIn ? formatTime12(todayRec.firstIn) : '--:--';
+      document.getElementById('todayLastOut').textContent = todayRec && todayRec.lastOut ? formatTime12(todayRec.lastOut) : '--:--';
+      document.getElementById('todayDuration').textContent = todayRec && todayRec.firstIn ? formatDuration(m.durationMins) : '0 min';
+
+      const lateNote = document.getElementById('todayLateNote');
+      if (!todayRec || !todayRec.firstIn) {
+        lateNote.textContent = 'Not clocked in yet';
+        lateNote.className = 'text-xs text-slate-400 mt-0.5';
+      } else if (m.lateMins > 0) {
+        lateNote.textContent = `Late by ${formatDuration(m.lateMins)}`;
+        lateNote.className = 'text-xs font-semibold text-amber-600 mt-0.5';
+      } else {
+        lateNote.textContent = 'On time arrival';
+        lateNote.className = 'text-xs font-medium text-emerald-600 mt-0.5';
+      }
+
+      const otNote = document.getElementById('todayOvertimeNote');
+      if (m.overtimeMins > 0) {
+        otNote.textContent = `Overtime +${formatDuration(m.overtimeMins)}`;
+        otNote.className = 'text-xs font-semibold text-indigo-600 mt-0.5';
+      } else if (isOn) {
+        otNote.textContent = 'Live timer running';
+        otNote.className = 'text-xs font-medium text-emerald-600 mt-0.5';
+      } else {
+        otNote.textContent = `Grace ${formatDuration(state.settings.graceMins)}`;
+        otNote.className = 'text-xs text-slate-400 mt-0.5';
+      }
+
+      const todayTasks = state.tasks.filter(t => t.date === todayKey);
+      const pending = todayTasks.filter(t => !t.completed).length;
+      document.getElementById('todayTasksCountLabel').textContent = `${todayTasks.length} task${todayTasks.length === 1 ? '' : 's'}${pending ? ` (${pending} open)` : ''} • Add`;
+
+      updateSliderVisual(isOn);
+
+      // KPIs across all records
+      const records = getSortedRecords();
+      let totalDur = 0, completedDays = 0, lateDays = 0, totalLate = 0, totalOT = 0;
+      records.forEach(r => {
+        const rm = computeMetrics(r);
+        if (rm.durationMins > 0) {
+          totalDur += rm.durationMins;
+          completedDays++;
+        }
+        if (rm.lateMins > 0) { lateDays++; totalLate += rm.lateMins; }
+        if (rm.overtimeMins > 0) totalOT += rm.overtimeMins;
+      });
+
+      document.getElementById('kpiDays').textContent = String(records.length);
+      document.getElementById('kpiAvgDuration').textContent = completedDays ? formatDuration(totalDur / completedDays) : '0 min';
+      document.getElementById('kpiLateCount').textContent = String(lateDays);
+      document.getElementById('kpiLateMins').textContent = `${formatDuration(totalLate)} total late`;
+      document.getElementById('kpiOvertime').textContent = formatDuration(totalOT);
+
+      // Last 3 Days Glance
+      const last3 = records.slice(0, 3);
+      const container = document.getElementById('last3DaysContainer');
+      if (!last3.length) {
+        container.innerHTML = `<div class="p-6 text-center text-sm text-slate-400">No attendance recorded yet. Slide the button above to start your shift.</div>`;
+      } else {
+        container.innerHTML = last3.map(r => {
+          const rm = computeMetrics(r);
+          const pill = renderStatusPill(rm);
+          return `
+            <div data-open-date="${r.date}" class="glance-row px-5 py-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-slate-100 flex flex-col items-center justify-center shrink-0">
+                  <span class="text-[10px] font-bold uppercase text-slate-500 leading-none">${DAY_NAMES[parseDateKey(r.date).getDay()]}</span>
+                  <span class="text-sm font-bold text-slate-900 leading-tight">${parseDateKey(r.date).getDate()}</span>
+                </div>
+                <div>
+                  <div class="text-sm font-semibold text-slate-900">${formatPrettyDate(r.date)}</div>
+                  <div class="text-xs text-slate-500 truncate max-w-[220px] sm:max-w-xs">${escapeHtml(r.note || 'No remark added')}</div>
+                </div>
+              </div>
+              <div class="grid grid-cols-3 sm:flex sm:items-center gap-3 sm:gap-6 text-xs">
+                <div>
+                  <div class="text-[10px] uppercase text-slate-400">In</div>
+                  <div class="font-semibold text-slate-800 tabular-nums">${formatTime12(r.firstIn)}</div>
+                </div>
+                <div>
+                  <div class="text-[10px] uppercase text-slate-400">Exit</div>
+                  <div class="font-semibold text-slate-800 tabular-nums">${formatTime12(r.lastOut)}</div>
+                </div>
+                <div>
+                  <div class="text-[10px] uppercase text-slate-400">Duration</div>
+                  <div class="font-bold text-slate-900 tabular-nums">${formatDuration(rm.durationMins)}</div>
+                </div>
+                <div class="col-span-3 sm:col-span-1 flex sm:justify-end">${pill}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    function renderStatusPill(rm) {
+      if (rm.statusLabel.startsWith('On Duty')) {
+        return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">${rm.statusLabel}</span>`;
+      }
+      if (rm.isWeekOff) {
+        return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-purple-100 text-purple-800">Week Off OT</span>`;
+      }
+      if (rm.lateMins > 0 && rm.overtimeMins > 0) {
+        return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">Late ${formatDuration(rm.lateMins)} • OT +${formatDuration(rm.overtimeMins)}</span>`;
+      }
+      if (rm.lateMins > 0) {
+        return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">Late ${formatDuration(rm.lateMins)}</span>`;
+      }
+      if (rm.overtimeMins > 0) {
+        return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">OT +${formatDuration(rm.overtimeMins)}</span>`;
+      }
+      return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">On Time</span>`;
+    }
+
+    // =========================================================================
+    // RENDERING: ALL RECORDS TABLE
+    // =========================================================================
+    function renderRecords() {
+      const q = (document.getElementById('recordSearchInput').value || '').toLowerCase().trim();
+      const statusF = document.getElementById('recordStatusFilter').value;
+      const fromD = document.getElementById('recordFromDate').value;
+      const toD = document.getElementById('recordToDate').value;
+
+      const filtered = getSortedRecords().filter(r => {
+        const rm = computeMetrics(r);
+        if (fromD && r.date < fromD) return false;
+        if (toD && r.date > toD) return false;
+        if (q && !r.date.includes(q) && !formatPrettyDate(r.date).toLowerCase().includes(q) && !(r.note || '').toLowerCase().includes(q)) return false;
+        if (statusF === 'ontime' && (rm.lateMins > 0 || rm.isWeekOff)) return false;
+        if (statusF === 'late' && rm.lateMins <= 0) return false;
+        if (statusF === 'overtime' && rm.overtimeMins <= 0) return false;
+        if (statusF === 'weekoff' && !rm.isWeekOff) return false;
+        return true;
+      });
+
+      const tbody = document.getElementById('allRecordsTbody');
+      const empty = document.getElementById('recordsEmptyState');
+      if (!filtered.length) {
+        tbody.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+      tbody.innerHTML = filtered.map(r => {
+        const rm = computeMetrics(r);
+        const dayTasks = state.tasks.filter(t => t.date === r.date);
+        return `
+          <tr class="hover:bg-slate-50 transition-colors">
+            <td class="py-3 pr-3 font-medium text-slate-900 whitespace-nowrap">${formatPrettyDate(r.date)}</td>
+            <td class="py-3 px-3 tabular-nums text-slate-700 whitespace-nowrap">${formatTime12(r.firstIn)}</td>
+            <td class="py-3 px-3 tabular-nums text-slate-700 whitespace-nowrap">${formatTime12(r.lastOut)}</td>
+            <td class="py-3 px-3 tabular-nums font-semibold text-slate-900 whitespace-nowrap">${formatDuration(rm.durationMins)}</td>
+            <td class="py-3 px-3 whitespace-nowrap">${renderStatusPill(rm)}</td>
+            <td class="py-3 px-3 text-xs text-slate-500 max-w-[200px] truncate">
+              ${dayTasks.length ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold mr-1.5">${dayTasks.length} task${dayTasks.length > 1 ? 's' : ''}</span>` : ''}
+              ${escapeHtml(r.note || '—')}
+            </td>
+            <td class="py-3 pl-3 text-right whitespace-nowrap">
+              <button data-open-date="${r.date}" class="open-day-btn text-xs font-semibold text-indigo-600 hover:text-indigo-800">Open</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // RENDERING: CALENDAR & TASKS
+    // =========================================================================
+    function renderCalendar() {
+      document.getElementById('calendarMonthTitle').textContent = `${FULL_MONTHS[calMonth]} ${calYear}`;
+      const grid = document.getElementById('calendarGrid');
+      const firstDay = new Date(calYear, calMonth, 1).getDay();
+      const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+      const todayKey = toDateKey(new Date());
+
+      let html = '';
+      for (let i = 0; i < firstDay; i++) {
+        html += `<div class="h-14 sm:h-16 rounded-xl bg-slate-50/50"></div>`;
+      }
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateObj = new Date(calYear, calMonth, d);
+        const key = toDateKey(dateObj);
+        const rec = state.attendance[key];
+        const isWeekOff = state.settings.weekOffDays.includes(dateObj.getDay());
+        const isSelected = key === selectedDateKey;
+        const isToday = key === todayKey;
+        const dayTasks = state.tasks.filter(t => t.date === key);
+
+        let dotHtml = '';
+        if (rec && (rec.firstIn || rec.lastOut)) {
+          const rm = computeMetrics(rec);
+          if (rm.lateMins > 0) dotHtml += `<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>`;
+          else if (rm.overtimeMins > 0) dotHtml += `<span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>`;
+          else dotHtml += `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>`;
+        }
+        if (dayTasks.length) {
+          dotHtml += `<span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>`;
+        }
+
+        const baseCls = isSelected
+          ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+          : isWeekOff
+            ? 'week-off-pattern text-slate-500 border-slate-200 hover:border-indigo-300'
+            : 'bg-white text-slate-800 border-slate-200 hover:border-indigo-300';
+
+        html += `
+          <button data-cal-date="${key}" class="cal-day-btn h-14 sm:h-16 rounded-xl border p-1.5 flex flex-col items-center justify-between transition-all ${baseCls} ${isToday && !isSelected ? 'ring-2 ring-indigo-300' : ''}">
+            <span class="text-xs font-bold ${isToday && !isSelected ? 'text-indigo-600' : ''}">${d}</span>
+            <div class="flex items-center gap-1">${dotHtml}</div>
+          </button>
+        `;
+      }
+      grid.innerHTML = html;
+      renderSelectedDayPanel();
+    }
+
+    function renderSelectedDayPanel() {
+      const rec = state.attendance[selectedDateKey];
+      const rm = computeMetrics(rec);
+      const isWeekOff = state.settings.weekOffDays.includes(parseDateKey(selectedDateKey).getDay());
+
+      document.getElementById('selectedDayTitle').textContent = formatPrettyDate(selectedDateKey);
+      const badge = document.getElementById('selectedDayStatusBadge');
+      if (rec && (rec.firstIn || rec.lastOut)) {
+        badge.outerHTML = `<span id="selectedDayStatusBadge">${renderStatusPill(rm)}</span>`;
+      } else if (isWeekOff) {
+        badge.className = 'px-2.5 py-1 rounded-full text-xs font-semibold bg-purple-50 text-purple-700';
+        badge.textContent = 'Week Off';
+      } else {
+        badge.className = 'px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-500';
+        badge.textContent = 'No Attendance';
+      }
+
+      document.getElementById('selDayIn').textContent = rec && rec.firstIn ? formatTime12(rec.firstIn) : '--:--';
+      document.getElementById('selDayOut').textContent = rec && rec.lastOut ? formatTime12(rec.lastOut) : '--:--';
+      document.getElementById('selDayDur').textContent = rec && rec.firstIn ? formatDuration(rm.durationMins) : '--';
+
+      const flags = document.getElementById('selDayFlags');
+      let flagHtml = '';
+      if (rm.lateMins > 0) flagHtml += `<span class="text-[11px] px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-medium">Late: ${formatDuration(rm.lateMins)}</span>`;
+      if (rm.overtimeMins > 0) flagHtml += `<span class="text-[11px] px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium">Overtime: +${formatDuration(rm.overtimeMins)}</span>`;
+      flags.innerHTML = flagHtml;
+
+      document.getElementById('dailyNoteInput').value = (rec && rec.note) ? rec.note : '';
+
+      const dayTasks = state.tasks.filter(t => t.date === selectedDateKey);
+      const listEl = document.getElementById('selectedDayTasksList');
+      if (!dayTasks.length) {
+        listEl.innerHTML = `<div class="text-xs text-slate-400 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">No tasks assigned for this date.</div>`;
+      } else {
+        const prioColors = {
+          high: 'bg-rose-100 text-rose-700',
+          medium: 'bg-amber-100 text-amber-700',
+          low: 'bg-slate-100 text-slate-600'
+        };
+        listEl.innerHTML = dayTasks.map(t => `
+          <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-white">
+            <label class="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0">
+              <input type="checkbox" data-toggle-task="${t.id}" ${t.completed ? 'checked' : ''} class="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500" />
+              <div class="min-w-0">
+                <div class="text-xs font-medium ${t.completed ? 'line-through text-slate-400' : 'text-slate-800'} break-words">${escapeHtml(t.title)}</div>
+                <div class="flex items-center gap-1.5 mt-1">
+                  <span class="text-[10px] px-1.5 py-0.5 rounded font-semibold uppercase ${prioColors[t.priority] || prioColors.medium}">${t.priority}</span>
+                  ${t.tag ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium">${escapeHtml(t.tag)}</span>` : ''}
+                </div>
+              </div>
+            </label>
+            <button data-delete-task="${t.id}" class="p-1 text-slate-400 hover:text-rose-600 shrink-0" aria-label="Delete task">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        `).join('');
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // =========================================================================
+    // RENDERING: EXPORT & SHARE
+    // =========================================================================
+    function getExportRangeRecords() {
+      const from = document.getElementById('exportFromDate').value;
+      const to = document.getElementById('exportToDate').value;
+      return getSortedRecords().filter(r => {
+        if (from && r.date < from) return false;
+        if (to && r.date > to) return false;
+        return true;
+      }).reverse(); // chronological for reports
+    }
+
+    function renderExportTab() {
+      const recs = getExportRangeRecords();
+      let totalMins = 0, lateDays = 0, otMins = 0;
+      recs.forEach(r => {
+        const rm = computeMetrics(r);
+        totalMins += rm.durationMins;
+        if (rm.lateMins > 0) lateDays++;
+        otMins += rm.overtimeMins;
+      });
+      document.getElementById('expStatDays').textContent = String(recs.length);
+      document.getElementById('expStatHours').textContent = formatDuration(totalMins);
+      document.getElementById('expStatLate').textContent = String(lateDays);
+      document.getElementById('expStatOT').textContent = formatDuration(otMins);
+
+      const histEl = document.getElementById('shareHistoryList');
+      if (!state.shareHistory.length) {
+        histEl.innerHTML = `<div class="text-slate-400 py-2">No view-only reports shared yet.</div>`;
+      } else {
+        histEl.innerHTML = state.shareHistory.map(h => `
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1 p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+            <div>
+              <span class="font-semibold text-slate-800">${escapeHtml(h.email)}</span>
+              <span class="text-slate-400 mx-1.5">•</span>
+              <span>${h.from} to ${h.to} (${h.count} days)</span>
+            </div>
+            <span class="text-[11px] font-medium ${h.synced ? 'text-emerald-600' : 'text-indigo-600'}">${h.synced ? 'Sent via Gmail' : 'Prepared Locally'} • ${formatTime12(h.time)}</span>
+          </div>
+        `).join('');
+      }
+    }
+
+    function setExportPreset(preset) {
+      const today = new Date();
+      let from = new Date(today);
+      if (preset === '7') from.setDate(today.getDate() - 6);
+      else if (preset === '30') from.setDate(today.getDate() - 29);
+      else if (preset === 'month') from = new Date(today.getFullYear(), today.getMonth(), 1);
+      else if (preset === 'all') {
+        const all = getSortedRecords();
+        document.getElementById('exportFromDate').value = all.length ? all[all.length - 1].date : toDateKey(today);
+        document.getElementById('exportToDate').value = toDateKey(today);
+        renderExportTab();
+        return;
+      }
+      document.getElementById('exportFromDate').value = toDateKey(from);
+      document.getElementById('exportToDate').value = toDateKey(today);
+      renderExportTab();
+    }
+
+    function exportAttendancePDF() {
+      const recs = getExportRangeRecords();
+      if (!recs.length) {
+        showToast('No records found in the selected date range.', 'warning');
+        return;
+      }
+      const from = document.getElementById('exportFromDate').value || recs[0].date;
+      const to = document.getElementById('exportToDate').value || recs[recs.length - 1].date;
+      const includeTasks = document.getElementById('pdfIncludeTasks').checked;
+      const includeSummary = document.getElementById('pdfIncludeSummary').checked;
+
+      if (!window.jspdf || !window.jspdf.jsPDF) {
+        showToast('PDF library still loading — please try again in a moment.', 'warning');
+        return;
+      }
+
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+
+      // Header
+      doc.setFillColor(79, 70, 229);
+      doc.rect(0, 0, 595, 76, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(18);
+      doc.setFont('helvetica', 'bold');
+      doc.text(`Attendance Report — ${state.settings.userName}`, 40, 36);
+      doc.setFontSize(10);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Period: ${from} to ${to}   |   Shift: ${state.settings.shiftStart} - ${state.settings.shiftEnd} IST (Grace ${formatDuration(state.settings.graceMins)})`, 40, 56);
+
+      let y = 98;
+      if (includeSummary) {
+        let totalMins = 0, lateDays = 0, otMins = 0;
+        recs.forEach(r => {
+          const rm = computeMetrics(r);
+          totalMins += rm.durationMins;
+          if (rm.lateMins > 0) lateDays++;
+          otMins += rm.overtimeMins;
+        });
+        doc.setTextColor(15, 23, 42);
+        doc.setFontSize(10);
+        doc.setFont('helvetica', 'bold');
+        doc.text(`Summary:  ${recs.length} Days Recorded   •   Total Hours: ${formatDuration(totalMins)}   •   Late Days: ${lateDays}   •   Overtime: ${formatDuration(otMins)}`, 40, y);
+        y += 20;
+      }
+
+      const bodyRows = recs.map(r => {
+        const rm = computeMetrics(r);
+        const dayTasks = includeTasks ? state.tasks.filter(t => t.date === r.date).map(t => `${t.completed ? '[x]' : '[ ]'} ${t.title}`).join('; ') : '';
+        const notesCol = [r.note, dayTasks].filter(Boolean).join(' | ') || '—';
+        return [
+          r.date,
+          formatTime12(r.firstIn),
+          formatTime12(r.lastOut),
+          formatDuration(rm.durationMins),
+          rm.lateMins > 0 ? formatDuration(rm.lateMins) : '—',
+          rm.overtimeMins > 0 ? formatDuration(rm.overtimeMins) : '—',
+          notesCol
+        ];
+      });
+
+      doc.autoTable({
+        startY: y,
+        head: [['Date', 'First In', 'Last Exit', 'Duration', 'Late', 'Overtime', includeTasks ? 'Notes & Tasks' : 'Notes']],
+        body: bodyRows,
+        theme: 'grid',
+        headStyles: { fillColor: [30, 41, 59], fontSize: 8.5 },
+        styles: { fontSize: 8, cellPadding: 5 },
+        margin: { left: 40, right: 40 }
+      });
+
+      doc.save(`Attendance_${from}_to_${to}.pdf`);
+      showToast('PDF report downloaded!', 'success');
+    }
+
+    // =========================================================================
+    // RENDERING: SETTINGS & SYNC
+    // =========================================================================
+    function renderSettings() {
+      document.getElementById('userNameInput').value = state.settings.userName || '';
+      document.getElementById('shiftStartInput').value = state.settings.shiftStart || '09:00';
+      document.getElementById('shiftEndInput').value = state.settings.shiftEnd || '17:00';
+      document.getElementById('graceMinsInput').value = state.settings.graceMins ?? 15;
+      document.getElementById('overtimeThresholdInput').value = state.settings.overtimeThresholdMins ?? 15;
+      document.getElementById('gasUrlInput').value = state.settings.gasUrl || '';
+
+      // Week off pills
+      const woContainer = document.getElementById('weekOffSelector');
+      woContainer.innerHTML = DAY_NAMES.map((name, idx) => {
+        const active = state.settings.weekOffDays.includes(idx);
+        return `
+          <button type="button" data-weekoff-day="${idx}" class="wo-day-btn py-2 rounded-xl text-xs font-semibold border transition-all ${active ? 'bg-purple-600 text-white border-purple-600 shadow-xs' : 'bg-white text-slate-600 border-slate-200 hover:border-purple-300'}">
+            ${name}
+          </button>
+        `;
+      }).join('');
+
+      // Notify Gmail list
+      const emailList = document.getElementById('notifyEmailsList');
+      if (!state.settings.notifyEmails.length) {
+        emailList.innerHTML = `<div class="text-xs text-slate-400 text-center py-3 bg-slate-50 rounded-xl border border-dashed border-slate-200">No notification Gmail addresses added.</div>`;
+      } else {
+        emailList.innerHTML = state.settings.notifyEmails.map((item, idx) => `
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(item.email)}</div>
+              ${item.role ? `<div class="text-[10px] text-slate-500">${escapeHtml(item.role)}</div>` : ''}
+            </div>
+            <button type="button" data-remove-email="${idx}" class="p-1 text-slate-400 hover:text-rose-600 shrink-0" aria-label="Remove email">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+        `).join('');
+      }
+
+      // Triggers
+      document.getElementById('trigOnDuty').checked = !!state.settings.triggers.onDuty;
+      document.getElementById('trigOffDuty').checked = !!state.settings.triggers.offDuty;
+      document.getElementById('trigLate').checked = !!state.settings.triggers.late;
+      document.getElementById('trigTask').checked = !!state.settings.triggers.task;
+
+      // Notif Logs
+      const logEl = document.getElementById('notifLogList');
+      if (!state.notifLogs.length) {
+        logEl.innerHTML = `<div class="text-slate-400">No transparency alerts logged yet.</div>`;
+      } else {
+        logEl.innerHTML = state.notifLogs.map(l => `
+          <div class="p-2 rounded-lg bg-slate-50 border border-slate-100">
+            <div class="flex justify-between font-semibold text-slate-700">
+              <span>${escapeHtml(l.event)}</span>
+              <span class="text-slate-400">${formatTime12(l.time)}</span>
+            </div>
+            <div class="text-slate-500 truncate">${escapeHtml(l.recipients)} — ${escapeHtml(l.details)}</div>
+          </div>
+        `).join('');
+      }
+
+      // Sync badge in header
+      const hasGas = Boolean((state.settings.gasUrl || '').trim());
+      const syncBtn = document.getElementById('syncStatusBtn');
+      const syncDot = document.getElementById('syncDot');
+      const syncLabel = document.getElementById('syncLabel');
+      const syncLabelMob = document.getElementById('syncLabelMobile');
+      if (hasGas && syncPending) {
+        syncBtn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors shrink-0 bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100';
+        syncDot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        syncLabel.textContent = 'Sync Pending';
+        syncLabelMob.textContent = 'Retry';
+      } else if (hasGas) {
+        syncBtn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors shrink-0 bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100';
+        syncDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        syncLabel.textContent = 'Sheets Connected';
+        syncLabelMob.textContent = 'Synced';
+      } else {
+        syncBtn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors shrink-0 bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100';
+        syncDot.className = 'w-2 h-2 rounded-full bg-amber-500';
+        syncLabel.textContent = 'Local Demo';
+        syncLabelMob.textContent = 'Local';
+      }
+
+      document.getElementById('gasCodePreview').textContent = GAS_BACKEND_CODE;
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // =========================================================================
+    // NAVIGATION & GLOBAL RENDER
+    // =========================================================================
+    function switchTab(tabName) {
+      activeTab = tabName;
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      const activePanel = document.getElementById(`tab-${tabName}`);
+      if (activePanel) activePanel.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const isAct = btn.dataset.tab === tabName;
+        btn.className = isAct
+          ? 'nav-btn px-3.5 py-1.5 rounded-lg text-sm font-semibold bg-white text-indigo-600 shadow-xs transition-all flex items-center gap-1.5'
+          : 'nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 transition-all flex items-center gap-1.5';
+      });
+      document.querySelectorAll('.mob-nav-btn').forEach(btn => {
+        const isAct = btn.dataset.tab === tabName;
+        btn.className = isAct
+          ? 'mob-nav-btn flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-bold text-indigo-600'
+          : 'mob-nav-btn flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-medium text-slate-500';
+      });
+
+      renderAll();
+    }
+
+    function renderAll() {
+      renderDashboard();
+      renderRecords();
+      renderCalendar();
+      renderExportTab();
+      renderSettings();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function startLiveClock() {
+      if (clockTimer) clearInterval(clockTimer);
+      function tick() {
+        const now = new Date();
+        document.getElementById('liveClock').textContent = now.toLocaleTimeString('en-IN', { timeZone: INDIA_TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }).toUpperCase();
+        document.getElementById('liveDate').textContent = now.toLocaleDateString('en-IN', { timeZone: INDIA_TZ, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+        const todayRec = state.attendance[toDateKey(now)];
+        if (todayRec && todayRec.status === 'ON_DUTY') {
+          const m = computeMetrics(todayRec);
+          document.getElementById('todayDuration').textContent = formatDuration(m.durationMins);
+        }
+      }
+      tick();
+      clockTimer = setInterval(tick, 1000);
+    }
+
+    function copyTextSafe(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+      }
+      fallbackCopy(text);
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      ta.remove();
+    }
+
+    // =========================================================================
+    // EVENT LISTENERS
+    // =========================================================================
+    function bindEvents() {
+      // Navigation buttons
+      document.querySelectorAll('.nav-btn, .mob-nav-btn').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+      document.getElementById('syncStatusBtn').addEventListener('click', () => switchTab('settings'));
+      document.getElementById('viewMoreRecordsBtn').addEventListener('click', () => switchTab('records'));
+      document.getElementById('goToExportFromRecordsBtn').addEventListener('click', () => switchTab('export'));
+
+      // Quick add task for today
+      document.getElementById('quickAddTaskTodayBtn').addEventListener('click', () => {
+        const indToday = getIndiaToday();
+        selectedDateKey = toDateKey(new Date());
+        calYear = indToday.getFullYear();
+        calMonth = indToday.getMonth();
+        switchTab('calendar');
+        document.getElementById('taskTitleInput').focus();
+      });
+
+      // Delegated clicks for opening a day from Glance or Records table
+      document.body.addEventListener('click', (e) => {
+        const openBtn = e.target.closest('[data-open-date]');
+        if (openBtn) {
+          selectedDateKey = openBtn.dataset.openDate;
+          const d = parseDateKey(selectedDateKey);
+          calYear = d.getFullYear();
+          calMonth = d.getMonth();
+          switchTab('calendar');
+          return;
+        }
+        const calBtn = e.target.closest('[data-cal-date]');
+        if (calBtn) {
+          selectedDateKey = calBtn.dataset.calDate;
+          renderCalendar();
+          return;
+        }
+        const delTaskBtn = e.target.closest('[data-delete-task]');
+        if (delTaskBtn) {
+          const id = delTaskBtn.dataset.deleteTask;
+          state.tasks = state.tasks.filter(t => t.id !== id);
+          saveState();
+          renderAll();
+          showToast('Task removed', 'info');
+          if (state.settings.gasUrl) postToGas({ action: 'saveTasks', tasks: state.tasks });
+          return;
+        }
+        const woBtn = e.target.closest('[data-weekoff-day]');
+        if (woBtn) {
+          const dayIdx = Number(woBtn.dataset.weekoffDay);
+          const list = state.settings.weekOffDays;
+          if (list.includes(dayIdx)) {
+            state.settings.weekOffDays = list.filter(x => x !== dayIdx);
+          } else {
+            state.settings.weekOffDays = [...list, dayIdx].sort();
+          }
+          renderSettings();
+          return;
+        }
+        const remEmail = e.target.closest('[data-remove-email]');
+        if (remEmail) {
+          const idx = Number(remEmail.dataset.removeEmail);
+          const removed = state.settings.notifyEmails.splice(idx, 1);
+          saveState();
+          renderAll();
+          showToast(`Removed ${removed[0]?.email || 'recipient'}`, 'info');
+          if (state.settings.gasUrl) postToGas({ action: 'saveSettings', settings: state.settings });
+        }
+      });
+
+      // Delegated checkbox for task completion
+      document.body.addEventListener('change', (e) => {
+        if (e.target.matches('[data-toggle-task]')) {
+          const id = e.target.dataset.toggleTask;
+          const t = state.tasks.find(x => x.id === id);
+          if (t) {
+            t.completed = e.target.checked;
+            saveState();
+            renderAll();
+            if (state.settings.gasUrl) postToGas({ action: 'saveTasks', tasks: state.tasks });
+          }
+        }
+      });
+
+      // Record filters
+      ['recordSearchInput', 'recordStatusFilter', 'recordFromDate', 'recordToDate'].forEach(id => {
+        document.getElementById(id).addEventListener('input', renderRecords);
+        document.getElementById(id).addEventListener('change', renderRecords);
+      });
+
+      // Calendar nav
+      document.getElementById('calPrevBtn').addEventListener('click', () => {
+        calMonth--;
+        if (calMonth < 0) { calMonth = 11; calYear--; }
+        renderCalendar();
+      });
+      document.getElementById('calNextBtn').addEventListener('click', () => {
+        calMonth++;
+        if (calMonth > 11) { calMonth = 0; calYear++; }
+        renderCalendar();
+      });
+      document.getElementById('calTodayBtn').addEventListener('click', () => {
+        const indToday = getIndiaToday();
+        calYear = indToday.getFullYear();
+        calMonth = indToday.getMonth();
+        selectedDateKey = toDateKey(new Date());
+        renderCalendar();
+      });
+
+      // Add task
+      document.getElementById('addTaskForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const title = document.getElementById('taskTitleInput').value.trim();
+        if (!title) return;
+        const priority = document.getElementById('taskPriorityInput').value;
+        const tag = document.getElementById('taskTagInput').value.trim();
+        const newTask = {
+          id: 't_' + Date.now(),
+          date: selectedDateKey,
+          title,
+          priority,
+          tag,
+          completed: false
+        };
+        state.tasks.push(newTask);
+        document.getElementById('taskTitleInput').value = '';
+        document.getElementById('taskTagInput').value = '';
+        saveState();
+        renderAll();
+        showToast(`Task assigned for ${selectedDateKey}`, 'success');
+
+        const emails = state.settings.notifyEmails.map(x => x.email);
+        let subj = '', body = '';
+        if (state.settings.triggers.task && emails.length) {
+          subj = `[DutyPulse] Task Assigned (${selectedDateKey}): ${title}`;
+          body = `Name: ${state.settings.userName}\nDate: ${selectedDateKey}\nTask: ${title}\nPriority: ${priority}`;
+          logNotification('TASK_ASSIGNED', emails, title);
+          renderSettings();
+        }
+        if (state.settings.gasUrl) {
+          await postToGas({ action: 'saveTasks', tasks: state.tasks, notifyEmails: subj ? emails : [], emailSubject: subj, emailBody: body });
+        }
+      });
+
+      // Save Daily Note
+      document.getElementById('saveDailyNoteBtn').addEventListener('click', async () => {
+        const note = document.getElementById('dailyNoteInput').value.trim();
+        if (!state.attendance[selectedDateKey]) {
+          state.attendance[selectedDateKey] = { date: selectedDateKey, firstIn: null, lastOut: null, status: 'OFF_DUTY', note };
+        } else {
+          state.attendance[selectedDateKey].note = note;
+        }
+        saveState();
+        renderAll();
+        showToast('Daily note saved', 'success');
+        if (state.settings.gasUrl) {
+          const rec = state.attendance[selectedDateKey];
+          await postToGas({ action: 'recordPunch', record: { ...rec, ...computeMetrics(rec) } });
+        }
+      });
+
+      // Export presets & inputs
+      document.querySelectorAll('.preset-range-btn').forEach(btn => {
+        btn.addEventListener('click', () => setExportPreset(btn.dataset.preset));
+      });
+      document.getElementById('exportFromDate').addEventListener('change', renderExportTab);
+      document.getElementById('exportToDate').addEventListener('change', renderExportTab);
+      document.getElementById('exportPdfBtn').addEventListener('click', exportAttendancePDF);
+
+      // Share View-Only to Gmail
+      document.getElementById('shareRangeForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const toEmail = document.getElementById('shareGmailInput').value.trim();
+        const note = document.getElementById('shareMessageInput').value.trim();
+        const recs = getExportRangeRecords();
+        if (!recs.length) {
+          showToast('No records in selected range to share.', 'warning');
+          return;
+        }
+        const from = document.getElementById('exportFromDate').value || recs[0].date;
+        const to = document.getElementById('exportToDate').value || recs[recs.length - 1].date;
+
+        const rowsHtml = recs.map(r => {
+          const rm = computeMetrics(r);
+          return `<tr><td style="padding:6px;border:1px solid #cbd5e1;">${r.date}</td><td style="padding:6px;border:1px solid #cbd5e1;">${formatTime12(r.firstIn)}</td><td style="padding:6px;border:1px solid #cbd5e1;">${formatTime12(r.lastOut)}</td><td style="padding:6px;border:1px solid #cbd5e1;">${formatDuration(rm.durationMins)}</td><td style="padding:6px;border:1px solid #cbd5e1;">${rm.statusLabel}</td></tr>`;
+        }).join('');
+
+        const htmlReport = `
+          <div style="font-family:Arial,sans-serif;color:#0f172a;">
+            <h2>View-Only Attendance Record — ${escapeHtml(state.settings.userName)}</h2>
+            <p><strong>Range:</strong> ${from} to ${to} | <strong>Timetable:</strong> ${state.settings.shiftStart} - ${state.settings.shiftEnd}</p>
+            ${note ? `<p><em>Note: ${escapeHtml(note)}</em></p>` : ''}
+            <table style="border-collapse:collapse;width:100%;font-size:13px;">
+              <thead><tr style="background:#f1f5f9;"><th style="padding:6px;border:1px solid #cbd5e1;text-align:left;">Date</th><th style="padding:6px;border:1px solid #cbd5e1;text-align:left;">First In</th><th style="padding:6px;border:1px solid #cbd5e1;text-align:left;">Last Exit</th><th style="padding:6px;border:1px solid #cbd5e1;text-align:left;">Duration</th><th style="padding:6px;border:1px solid #cbd5e1;text-align:left;">Status</th></tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>`;
+
+        const plainLines = [
+          `View-Only Attendance Record — ${state.settings.userName}`,
+          `Range: ${from} to ${to} (${recs.length} days)`,
+          note ? `Note: ${note}` : '',
+          '',
+          ...recs.map(r => {
+            const rm = computeMetrics(r);
+            return `${r.date} | In: ${formatTime12(r.firstIn)} | Exit: ${formatTime12(r.lastOut)} | Dur: ${formatDuration(rm.durationMins)} | ${rm.statusLabel}`;
+          })
+        ].filter(x => x !== null).join('\n');
+
+        let synced = false;
+        if (state.settings.gasUrl) {
+          showToast(`Sending view-only PDF to ${toEmail}...`, 'info');
+          const res = await postToGas({
+            action: 'shareRange',
+            toEmail,
+            fromDate: from,
+            toDate: to,
+            subject: `View-Only Attendance Record (${from} to ${to}) — ${state.settings.userName}`,
+            plainBody: plainLines,
+            htmlReport
+          });
+          if (res.ok) {
+            synced = true;
+            showToast(`View-only PDF emailed to ${toEmail}!`, 'success');
+          }
+        }
+
+        state.shareHistory.unshift({ email: toEmail, from, to, count: recs.length, synced, time: new Date().toISOString() });
+        saveState();
+        renderExportTab();
+
+        if (!synced) {
+          document.getElementById('shareModalTitle').textContent = 'View-Only Record Ready';
+          document.getElementById('shareModalSubtitle').textContent = `Recipient: ${toEmail} • Connect Google Apps Script for automatic PDF emailing.`;
+          document.getElementById('shareModalBody').textContent = plainLines;
+          const mailto = `mailto:${encodeURIComponent(toEmail)}?subject=${encodeURIComponent(`View-Only Attendance Record (${from} to ${to})`)}&body=${encodeURIComponent(plainLines)}`;
+          document.getElementById('openMailtoLink').href = mailto;
+          document.getElementById('shareModal').classList.remove('hidden');
+        }
+        document.getElementById('shareGmailInput').value = '';
+        document.getElementById('shareMessageInput').value = '';
+      });
+
+      document.getElementById('closeShareModalBtn').addEventListener('click', () => {
+        document.getElementById('shareModal').classList.add('hidden');
+      });
+      document.getElementById('copyShareTextBtn').addEventListener('click', () => {
+        copyTextSafe(document.getElementById('shareModalBody').textContent);
+        showToast('Summary copied to clipboard', 'success');
+      });
+
+      // Settings: Timetable
+      document.getElementById('timetableForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        state.settings.userName = document.getElementById('userNameInput').value.trim() || 'My Attendance';
+        state.settings.shiftStart = document.getElementById('shiftStartInput').value;
+        state.settings.shiftEnd = document.getElementById('shiftEndInput').value;
+        state.settings.graceMins = Number(document.getElementById('graceMinsInput').value) || 0;
+        state.settings.overtimeThresholdMins = Number(document.getElementById('overtimeThresholdInput').value) || 0;
+        saveState();
+        renderAll();
+        showToast('Duty timetable & week-off saved — all records recalculated!', 'success');
+        if (state.settings.gasUrl) await postToGas({ action: 'saveSettings', settings: state.settings });
+      });
+
+      // Settings: Add Notify Gmail
+      document.getElementById('addNotifyEmailForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = document.getElementById('notifyEmailInput').value.trim().toLowerCase();
+        const role = document.getElementById('notifyRoleInput').value.trim();
+        if (!email) return;
+        if (state.settings.notifyEmails.some(x => x.email === email)) {
+          showToast('That Gmail address is already in the list.', 'warning');
+          return;
+        }
+        state.settings.notifyEmails.push({ email, role });
+        document.getElementById('notifyEmailInput').value = '';
+        document.getElementById('notifyRoleInput').value = '';
+        saveState();
+        renderAll();
+        showToast(`Added ${email} for transparency alerts`, 'success');
+        if (state.settings.gasUrl) await postToGas({ action: 'saveSettings', settings: state.settings });
+      });
+
+      // Triggers change
+      document.querySelectorAll('.notify-trigger').forEach(cb => {
+        cb.addEventListener('change', async () => {
+          state.settings.triggers = {
+            onDuty: document.getElementById('trigOnDuty').checked,
+            offDuty: document.getElementById('trigOffDuty').checked,
+            late: document.getElementById('trigLate').checked,
+            task: document.getElementById('trigTask').checked
+          };
+          saveState();
+          if (state.settings.gasUrl) await postToGas({ action: 'saveSettings', settings: state.settings });
+        });
+      });
+
+      document.getElementById('clearNotifLogBtn').addEventListener('click', () => {
+        state.notifLogs = [];
+        saveState();
+        renderSettings();
+      });
+
+      // Settings: Google Apps Script URL
+      document.getElementById('gasUrlForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const url = document.getElementById('gasUrlInput').value.trim();
+        if (!url.startsWith('https://script.google.com/')) {
+          showToast('Please enter a valid https://script.google.com/... Web App URL', 'warning');
+          return;
+        }
+        state.settings.gasUrl = url;
+        saveState();
+        renderSettings();
+        await syncWithGoogleSheets();
+      });
+
+      document.getElementById('disconnectGasBtn').addEventListener('click', () => {
+        state.settings.gasUrl = '';
+        saveState();
+        renderSettings();
+        showToast('Switched to Local Mode', 'info');
+      });
+
+      document.getElementById('syncNowBtn').addEventListener('click', syncWithGoogleSheets);
+
+      document.getElementById('copyGasCodeBtn').addEventListener('click', () => {
+        copyTextSafe(GAS_BACKEND_CODE);
+        showToast('Code.gs copied to clipboard!', 'success');
+      });
+
+      document.getElementById('downloadGasCodeBtn').addEventListener('click', () => {
+        const blob = new Blob([GAS_BACKEND_CODE], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'Code.gs';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('Downloaded Code.gs', 'success');
+      });
+    }
+
+    // =========================================================================
+    // INIT
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      initDutySlider();
+      bindEvents();
+      setExportPreset('30');
+      switchTab('dashboard');
+      startLiveClock();
+      if ((state.settings.gasUrl || '').trim()) {
+        syncWithGoogleSheets(true);
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && (state.settings.gasUrl || '').trim()) {
+        syncWithGoogleSheets(true);
+      }
+    });
+  </script>
+</body>
+</html>
